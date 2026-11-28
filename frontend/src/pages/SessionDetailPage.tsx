@@ -65,7 +65,8 @@ export function SessionDetailPage() {
         )}
         {error && <p className="error">{error}</p>}
 
-        <table className="sets-table">
+        <div className="table-scroll">
+          <table className="sets-table">
           <thead>
             <tr>
               <th>Exercise</th>
@@ -90,7 +91,11 @@ export function SessionDetailPage() {
                   <button type="button" className="linkish" onClick={() => setEditing(s)}>
                     Edit
                   </button>
-                  <button type="button" className="linkish" onClick={() => void removeSet(s.id)}>
+                  <button
+                    type="button"
+                    className="linkish danger-link"
+                    onClick={() => void removeSet(s.id)}
+                  >
                     Delete
                   </button>
                 </td>
@@ -104,7 +109,8 @@ export function SessionDetailPage() {
               </tr>
             )}
           </tbody>
-        </table>
+          </table>
+        </div>
 
         {editing && (
           <form className="edit-form" onSubmit={saveEdit}>

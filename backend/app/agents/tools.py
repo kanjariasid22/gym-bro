@@ -108,7 +108,12 @@ def tool_get_today_plan(db: Session, user: User) -> dict[str, Any]:
     today = date.today()
     day = next((d for d in prog.days if d.scheduled_date == today), None)
     if day is None and prog.days:
-        day = prog.days[0]
+        origin = prog.created_at.date() if prog.created_at else today
+        day = program_domain.pick_undated_template_day(
+            list(prog.days), on=today, start=origin
+        )
+        if day is None:
+            day = prog.days[0]
     overrides = _session_overrides(db, user.id)
     exercises = []
     for e in day.exercises if day else []:
@@ -171,7 +176,13 @@ def tool_upsert_program(db: Session, user: User, payload: dict[str, Any]) -> dic
         days=days_in,
     )
     prog = program_domain.upsert_program(db, user.id, put)
-    return {"ok": True, "program_id": prog.id if prog else None, "days": len(days_in)}
+    stored = len(prog.days) if prog else 0
+    return {
+        "ok": True,
+        "program_id": prog.id if prog else None,
+        "template_days": len(days_in),
+        "days": stored,
+    }
 
 
 def tool_swap_exercise_today(
@@ -185,7 +196,12 @@ def tool_swap_exercise_today(
     if prog is None or not prog.days:
         return {"ok": False, "error": "No program to swap against"}
     today = date.today()
-    day = next((d for d in prog.days if d.scheduled_date == today), prog.days[0])
+    day = next((d for d in prog.days if d.scheduled_date == today), None)
+    if day is None:
+        origin = prog.created_at.date() if prog.created_at else today
+        day = program_domain.pick_undated_template_day(
+            list(prog.days), on=today, start=origin
+        ) or prog.days[0]
     resolved_from = resolve_exercise_name(db, user.id, from_name)
     resolved_to = resolve_exercise_name(db, user.id, to_name)
     matched_key = None

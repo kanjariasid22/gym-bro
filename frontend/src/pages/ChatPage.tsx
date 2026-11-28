@@ -1,18 +1,36 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react'
 import { api, type ChatMessage, type SetLog, type WorkoutSession } from '../api'
 import { useAuth } from '../AuthContext'
 import { AppNav } from '../components/AppNav'
+import { useTrainingMode } from '../TrainingMode'
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  )
+}
 
 export function ChatPage() {
   const { user } = useAuth()
+  const { setLive } = useTrainingMode()
   const [session, setSession] = useState<WorkoutSession | null>(null)
   const [sets, setSets] = useState<SetLog[]>([])
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [chatPending, setChatPending] = useState(false)
   const [loadingEarlier, setLoadingEarlier] = useState(false)
   const bottomRef = useRef<HTMLDivElement | null>(null)
+  const chatAbortRef = useRef<AbortController | null>(null)
 
   const [rawName, setRawName] = useState('')
   const [weight, setWeight] = useState('')
@@ -20,6 +38,10 @@ export function ChatPage() {
   const [notes, setNotes] = useState('')
 
   const mode = session?.status === 'active' ? 'trainer' : 'guide'
+
+  useEffect(() => {
+    setLive(mode === 'trainer')
+  }, [mode, setLive])
 
   const refreshSession = useCallback(async () => {
     const active = await api.getActiveSession()
@@ -48,7 +70,8 @@ export function ChatPage() {
   }, [refreshSession, loadMessages])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    bottomRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' })
   }, [messages])
 
   async function loadEarlier() {
@@ -107,10 +130,40 @@ export function ChatPage() {
     }
   }
 
-  async function sendChat(e: FormEvent) {
+  function stopChat() {
+    chatAbortRef.current?.abort()
+  }
+
+  function onComposeKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    // Enter sends; Ctrl/Cmd+Enter inserts a newline.
+    if (e.key !== 'Enter') return
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault()
+      const el = e.currentTarget
+      const start = el.selectionStart
+      const end = el.selectionEnd
+      const next = `${draft.slice(0, start)}\n${draft.slice(end)}`
+      setDraft(next)
+      requestAnimationFrame(() => {
+        el.selectionStart = el.selectionEnd = start + 1
+      })
+      return
+    }
+    if (e.shiftKey) return
     e.preventDefault()
+    if (!chatPending && draft.trim()) {
+      void sendChat()
+    }
+  }
+
+  async function sendChat(e?: FormEvent) {
+    e?.preventDefault()
     const text = draft.trim()
-    if (!text) return
+    if (!text || chatPending) return
+
+    const ac = new AbortController()
+    chatAbortRef.current = ac
+    setChatPending(true)
     setBusy(true)
     setError(null)
     setDraft('')
@@ -123,15 +176,19 @@ export function ChatPage() {
     }
     setMessages((prev) => [...prev, optimistic])
     try {
-      const res = await api.postChat(text)
+      const res = await api.postChat(text, { signal: ac.signal })
       applyHints(res.ui_hints || {})
       await loadMessages()
       await refreshSession()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Chat failed')
       setMessages((prev) => prev.filter((m) => m.id !== optimistic.id))
       setDraft(text)
+      if (!isAbortError(err)) {
+        setError(err instanceof Error ? err.message : 'Chat failed')
+      }
     } finally {
+      if (chatAbortRef.current === ac) chatAbortRef.current = null
+      setChatPending(false)
       setBusy(false)
     }
   }
@@ -211,135 +268,142 @@ export function ChatPage() {
 
   return (
     <div className="shell">
-      <AppNav
-        extra={
-          <div className={`mode-chip ${mode}`}>
-            {mode === 'trainer' ? 'Trainer · live' : 'Guide'}
-          </div>
-        }
-      />
+      <AppNav />
 
-      <div className="session-controls">
-        {session?.status === 'active' ? (
-          <>
-            <button type="button" disabled={busy} onClick={() => void endWorkout()}>
-              End workout
-            </button>
+      <div className="stage">
+        {error && <p className="error banner">{error}</p>}
+
+        <div className="main-grid">
+          <section className="chat-panel">
             <button
               type="button"
               className="secondary"
-              disabled={busy}
-              onClick={() => void cancelWorkout()}
+              disabled={loadingEarlier || messages.length === 0}
+              onClick={() => void loadEarlier()}
             >
-              Cancel session
+              {loadingEarlier ? 'Loading…' : 'Load earlier'}
             </button>
-          </>
-        ) : (
-          <button type="button" disabled={busy} onClick={() => void startWorkout()}>
-            Start workout
-          </button>
-        )}
-      </div>
-
-      {error && <p className="error banner">{error}</p>}
-
-      <div className="main-grid">
-        <section className="chat-panel">
-          <button
-            type="button"
-            className="secondary"
-            disabled={loadingEarlier || messages.length === 0}
-            onClick={() => void loadEarlier()}
-          >
-            {loadingEarlier ? 'Loading…' : 'Load earlier'}
-          </button>
-          <div className="chat-log">
-            {messages.length === 0 && (
-              <p className="muted">
-                Say hi to Guide — share goals and a plan end date, or paste an existing plan.
-              </p>
-            )}
-            {messages.map((m) => (
-              <div key={m.id} className={`bubble ${m.role}`}>
-                {m.role === 'assistant' && m.mode && (
-                  <span className={`mode-badge ${m.mode}`}>{m.mode}</span>
-                )}
-                <p>{m.content}</p>
-              </div>
-            ))}
-            <div ref={bottomRef} />
-          </div>
-          <form className="chat-compose" onSubmit={sendChat}>
-            <input
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={
-                mode === 'trainer'
-                  ? 'e.g. lat pd 3x10 @ 50kg'
-                  : 'Talk to Guide about your plan…'
-              }
-              disabled={busy}
-            />
-            <button type="submit" disabled={busy || !draft.trim()}>
-              Send
-            </button>
-          </form>
-        </section>
-
-        <aside className="session-strip">
-          <h2>Session strip</h2>
-          {session?.status === 'active' ? (
-            <>
-              <p className="muted">Session #{session.id}</p>
-              <ul className="set-list">
-                {sets.length === 0 && <li className="muted">No sets yet</li>}
-                {sets.map((s) => (
-                  <li key={s.id}>
-                    <strong>{s.canonical_name}</strong> · set {s.set_index}: {s.weight}
-                    {s.unit} × {s.reps}
-                    {s.notes ? ` — ${s.notes}` : ''}
-                  </li>
-                ))}
-              </ul>
-              <form className="set-form" onSubmit={addSet}>
-                <h3>Log a set (manual)</h3>
-                <input
-                  placeholder="Exercise (e.g. lat pd)"
-                  value={rawName}
-                  onChange={(e) => setRawName(e.target.value)}
-                  required
-                />
-                <div className="row">
-                  <input
-                    type="number"
-                    step="any"
-                    placeholder="Weight"
-                    value={weight}
-                    onChange={(e) => setWeight(e.target.value)}
-                    required
-                  />
-                  <input
-                    type="number"
-                    placeholder="Reps"
-                    value={reps}
-                    onChange={(e) => setReps(e.target.value)}
-                    required
-                  />
+            <div className="chat-log">
+              <div className="chat-spacer" />
+              {messages.length === 0 && (
+                <p className="muted chat-empty">
+                  Say hi to Guide — share goals and a plan end date, or paste an existing plan.
+                </p>
+              )}
+              {messages.map((m) => (
+                <div key={m.id} className={`bubble ${m.role}`}>
+                  {m.role === 'assistant' && m.mode && (
+                    <span className={`mode-badge ${m.mode}`}>{m.mode}</span>
+                  )}
+                  <p>{m.content}</p>
                 </div>
-                <input
-                  placeholder="Notes (optional)"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                />
-                <button type="submit" disabled={busy}>
-                  Add set
+              ))}
+              <div ref={bottomRef} />
+            </div>
+            <form className="chat-compose" onSubmit={(e) => void sendChat(e)}>
+              <textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={onComposeKeyDown}
+                rows={1}
+                placeholder={
+                  mode === 'trainer'
+                    ? 'e.g. lat pd 3x10 @ 50kg'
+                    : 'Talk to Guide about your plan…'
+                }
+                disabled={chatPending}
+                aria-label="Message"
+              />
+              {chatPending ? (
+                <button type="button" className="secondary" onClick={stopChat}>
+                  Stop
                 </button>
-              </form>
-            </>
-          ) : (
-            <p className="muted">Start a workout to see live sets here.</p>
-          )}
-        </aside>
+              ) : (
+                <button type="submit" disabled={busy || !draft.trim()}>
+                  Send
+                </button>
+              )}
+            </form>
+          </section>
+
+          <aside className="session-strip">
+            <div className="strip-head">
+              <h2>Session strip</h2>
+              <div className="session-controls">
+                {session?.status === 'active' ? (
+                  <>
+                    <button type="button" disabled={busy} onClick={() => void endWorkout()}>
+                      End workout
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={busy}
+                      onClick={() => void cancelWorkout()}
+                    >
+                      Cancel session
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" disabled={busy} onClick={() => void startWorkout()}>
+                    Start workout
+                  </button>
+                )}
+              </div>
+            </div>
+            {session?.status === 'active' ? (
+              <>
+                <p className="muted">Session #{session.id}</p>
+                <ul className="set-list">
+                  {sets.length === 0 && <li className="muted">No sets yet</li>}
+                  {sets.map((s) => (
+                    <li key={s.id}>
+                      <strong>{s.canonical_name}</strong> · set {s.set_index}: {s.weight}
+                      {s.unit} × {s.reps}
+                      {s.notes ? ` — ${s.notes}` : ''}
+                    </li>
+                  ))}
+                </ul>
+                <form className="set-form" onSubmit={addSet}>
+                  <h3>Log a set (manual)</h3>
+                  <input
+                    placeholder="Exercise (e.g. lat pd)"
+                    value={rawName}
+                    onChange={(e) => setRawName(e.target.value)}
+                    required
+                  />
+                  <div className="row">
+                    <input
+                      type="number"
+                      step="any"
+                      placeholder="Weight"
+                      value={weight}
+                      onChange={(e) => setWeight(e.target.value)}
+                      required
+                    />
+                    <input
+                      type="number"
+                      placeholder="Reps"
+                      value={reps}
+                      onChange={(e) => setReps(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <input
+                    placeholder="Notes (optional)"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                  />
+                  <button type="submit" disabled={busy}>
+                    Add set
+                  </button>
+                </form>
+              </>
+            ) : (
+              <p className="muted">Start a workout to see live sets here.</p>
+            )}
+          </aside>
+        </div>
       </div>
     </div>
   )

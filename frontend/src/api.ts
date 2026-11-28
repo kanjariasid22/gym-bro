@@ -216,8 +216,9 @@ export const api = {
     if (before != null) qs.set('before', String(before))
     return request<ChatMessage[]>(`/chat/messages?${qs}`)
   },
-  postChat: (message: string) =>
+  postChat: (message: string, init: RequestInit = {}) =>
     request<ChatResponse>('/chat', {
+      ...init,
       method: 'POST',
       body: JSON.stringify({ message }),
     }),

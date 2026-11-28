@@ -11,7 +11,8 @@ One chat. Two modes (**Guide** plans, **Trainer** logs). Shared workout ledger +
 | Layer | Role |
 |-------|------|
 | **SQLite** | System of record — users, programs, sessions, set_logs, chat_messages |
-| **Memory** | Semantic continuity — goals/preferences/handoff narratives. Uses Cognis when `GEMINI_API_KEY` is set; otherwise a local Groq-backed store under `MEMORY_DATA_DIR` with the same `owner_id` / `agent_id` / `session_id` scoping |
+| **LLM** | Gemini for Guide/Trainer/chat/canonicalize; Groq only for Cognis fact extraction |
+| **Memory** | Cognis when `GEMINI_API_KEY` is set (Gemini embeddings + Groq extraction); otherwise local store under `MEMORY_DATA_DIR` |
 | **LangGraph-shaped router** | Hard session state beats intent → Guide or Trainer |
 | **Shared domain tools** | Start/complete/cancel, log sets, upsert program — used by REST buttons and agents |
 
@@ -27,8 +28,8 @@ One chat. Two modes (**Guide** plans, **Trainer** logs). Shared workout ledger +
 
 ```bash
 cp .env.example .env
-# set JWT_SECRET and GROQ_API_KEY
-# GROQ_MODEL defaults to qwen/qwen3.8-27b (must be a model your Groq key can access)
+# set JWT_SECRET, GEMINI_API_KEY (app LLM), and GROQ_API_KEY (Cognis extraction)
+# App chat/agents use Gemini; Cognis embeddings use Gemini; Cognis extraction uses Groq
 
 # API
 cd backend

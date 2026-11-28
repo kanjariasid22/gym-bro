@@ -1,16 +1,14 @@
-"""Exercise name resolution: history match first, Groq on miss (stubbed without key)."""
+"""Exercise name resolution: history match first, Gemini canonicalize on miss."""
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 
-import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.config import get_settings
+from app.llm import LLMError, chat_json
 from app.models import PlannedExercise, Program, ProgramDay, SetLog
 
 
@@ -19,7 +17,7 @@ class ResolvedExercise:
     raw_name: str
     canonical_name: str
     normalized_key: str
-    source: str  # history | groq | fallback
+    source: str  # history | gemini | fallback
 
 
 def normalize_key(text: str) -> str:
@@ -75,41 +73,29 @@ def _match_history(raw: str, pairs: list[tuple[str, str]]) -> ResolvedExercise |
     return None
 
 
-def _groq_canonicalize(raw: str) -> str | None:
-    settings = get_settings()
-    if not settings.groq_configured:
-        return None
-
-    prompt = (
-        "Canonicalize this gym exercise name to Title Case. "
-        "Merge common abbreviations. Do not invent equipment the user did not imply. "
-        'Respond with JSON only: {"canonical_name": "..."}\n'
-        f"Input: {raw}"
-    )
+def _gemini_canonicalize(raw: str) -> str | None:
+    """LLM canonicalize via app.llm (Gemini) — not Groq."""
     try:
-        resp = httpx.post(
-            "https://api.groq.com/openai/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {settings.groq_api_key}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": get_settings().groq_fast_model or "openai/gpt-oss-20b",
-                "messages": [
-                    {"role": "system", "content": "You normalize exercise names. JSON only."},
-                    {"role": "user", "content": prompt},
-                ],
-                "temperature": 0,
-                "response_format": {"type": "json_object"},
-            },
-            timeout=20.0,
+        data = chat_json(
+            [
+                {
+                    "role": "system",
+                    "content": (
+                        "Canonicalize gym exercise names to Title Case. "
+                        "Merge common abbreviations. Do not invent equipment."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": f'Return JSON {{"canonical_name": "..."}} for: {raw}',
+                },
+            ],
+            temperature=0,
+            max_tokens=128,
         )
-        resp.raise_for_status()
-        content = resp.json()["choices"][0]["message"]["content"]
-        data = json.loads(content)
         name = str(data.get("canonical_name", "")).strip()
         return name or None
-    except Exception:
+    except (LLMError, Exception):
         return None
 
 
@@ -120,16 +106,16 @@ def resolve_exercise_name(db: Session, user_id: int, raw_text: str) -> ResolvedE
     if hit:
         return hit
 
-    groq_name = _groq_canonicalize(raw)
-    if groq_name:
+    gemini_name = _gemini_canonicalize(raw)
+    if gemini_name:
         return ResolvedExercise(
             raw_name=raw,
-            canonical_name=groq_name,
-            normalized_key=normalize_key(groq_name),
-            source="groq",
+            canonical_name=gemini_name,
+            normalized_key=normalize_key(gemini_name),
+            source="gemini",
         )
 
-    # Fallback when Groq key missing or call fails
+    # Fallback when Gemini key missing or call fails
     canonical = title_case_fallback(raw) or raw
     return ResolvedExercise(
         raw_name=raw,

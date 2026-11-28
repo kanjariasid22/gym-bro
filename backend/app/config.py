@@ -17,12 +17,20 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # --- LLM provider split ---
+    # App chat/agents/canonicalize → Gemini (GEMINI_*).
+    # Cognis fact extraction → Groq (GROQ_*), embeddings → Gemini via Cognis.
+    gemini_api_key: str = ""
+    # Defaulted to a model that responds on current Free/new-user quotas.
+    # Override via GEMINI_MODEL (e.g. gemini-3.8-flash) when capacity allows.
+    gemini_model: str = "gemini-3.1-flash-lite"
+    gemini_fast_model: str = "gemini-3.1-flash-lite"
+
+    # Kept for CognisConfig.llm_model (extraction only). Not used by app.llm.
     groq_api_key: str = ""
-    # Prefer Qwen on Groq for structured JSON; gpt-oss often emits native tool calls
     groq_model: str = "qwen/qwen3.8-27b"
     groq_fast_model: str = "qwen/qwen3.8-27b"
-    # Optional: enables full Cognis hybrid embeddings; without it we use local Groq memory
-    gemini_api_key: str = ""
+
     jwt_secret: str = Field(default="dev-only-change-me")
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60 * 24 * 7  # 7 days
@@ -38,7 +46,12 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     @property
+    def gemini_configured(self) -> bool:
+        return bool(self.gemini_api_key.strip())
+
+    @property
     def groq_configured(self) -> bool:
+        """True if Groq is available for Cognis extraction (not app chat)."""
         return bool(self.groq_api_key.strip())
 
     def resolve_sqlite_path(self) -> Path | None:

@@ -30,6 +30,9 @@ export function RegisterPage() {
   return (
     <div className="auth-page">
       <form className="auth-form" onSubmit={onSubmit}>
+        <span className="brand-mark" aria-hidden="true">
+          GB
+        </span>
         <h1>GymBro</h1>
         <p className="muted">Create an account</p>
         {error && <p className="error">{error}</p>}

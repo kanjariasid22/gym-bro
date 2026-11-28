@@ -1,8 +1,10 @@
-"""Agent memory: Cognis when available, Groq-backed local fallback otherwise.
+"""Agent memory: Cognis when GEMINI_API_KEY is set, else local SQLite fallback.
 
-Cognis local defaults need Gemini embeddings. With only GROQ_API_KEY we use a
-disk-backed SQLite memory that matches the same scoping model
-(owner_id / agent_id / session_id) so Guide/Trainer stay coherent.
+Provider split (see also app.llm):
+- Cognis embeddings: Gemini (GEMINI_API_KEY passed into Cognis).
+- Cognis fact extraction LLM: Groq via CognisConfig.llm_model=groq/...
+  (kept on Groq deliberately — do not switch extraction without a product decision).
+- Local fallback fact extraction: uses app.llm.chat_json → Gemini.
 """
 
 from __future__ import annotations
@@ -221,11 +223,11 @@ def _get_local() -> LocalMemoryStore:
 
 
 def memory_backend() -> str:
-    """Report which backend is active."""
+    """Report which backend is active: cognis | local."""
     settings = get_settings()
     if settings.gemini_api_key.strip():
         return "cognis"
-    return "local_groq"
+    return "local"
 
 
 def add_memory(
@@ -286,6 +288,7 @@ def _cognis_add(messages, *, owner_id, agent_id, session_id):
     from cognis import Cognis, CognisConfig
 
     settings = get_settings()
+    # Extraction stays on Groq; embeddings use gemini_api_key below.
     model = f"groq/{settings.groq_fast_model}"
     config = CognisConfig(llm_model=model)
     m = Cognis(
@@ -306,6 +309,7 @@ def _cognis_context(messages, *, owner_id, agent_id, session_id):
     from cognis import Cognis, CognisConfig
 
     settings = get_settings()
+    # Extraction model for Cognis internals — Groq (not app.llm / Gemini).
     model = f"groq/{settings.groq_fast_model}"
     config = CognisConfig(llm_model=model)
     m = Cognis(
@@ -326,6 +330,7 @@ def _cognis_search(query, *, owner_id, agent_id, limit):
     from cognis import Cognis, CognisConfig
 
     settings = get_settings()
+    # Same Groq extraction model as add/context for Cognis consistency.
     model = f"groq/{settings.groq_fast_model}"
     config = CognisConfig(llm_model=model)
     m = Cognis(

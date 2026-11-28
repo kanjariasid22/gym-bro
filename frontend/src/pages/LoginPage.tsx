@@ -29,6 +29,9 @@ export function LoginPage() {
   return (
     <div className="auth-page">
       <form className="auth-form" onSubmit={onSubmit}>
+        <span className="brand-mark" aria-hidden="true">
+          GB
+        </span>
         <h1>GymBro</h1>
         <p className="muted">Sign in to continue</p>
         {error && <p className="error">{error}</p>}

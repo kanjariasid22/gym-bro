@@ -8,10 +8,14 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.agents.tools import TOOL_SPECS, dispatch_tool, tool_get_today_plan
-from app.llm import chat, chat_json
+from app.llm import LLMError, chat, chat_json
 from app.models import User
 
 GUIDE_TOOLS = {"get_today_plan", "upsert_program", "start_workout"}
+
+# Keep Guide JSON under model output limits: large upsert_program blobs were
+# truncating mid-string and crashing /chat with JSONDecodeError.
+_GUIDE_JSON_MAX_TOKENS = 4096
 
 
 def run_guide(
@@ -29,24 +33,48 @@ def run_guide(
         if handoff_summary
         else ""
     )
+    # Cap context size so the model has room to finish a valid JSON object.
+    mem = (memory_context or "(none)")[:1500]
     system = (
         "You are GymBro Guide. Help the user plan training. "
         "Before creating a new plan, obtain goals AND a plan end date (ask if missing), "
         "OR accept a pasted/typed existing plan and structure it via upsert_program. "
         "Do not log sets. You may suggest starting a workout via start_workout if they are ready.\n"
-        f"Current program snapshot: {json.dumps(plan)}\n"
-        f"Memory context:\n{memory_context or '(none)'}\n"
+        "CRITICAL for upsert_program args (must stay small so JSON is not truncated):\n"
+        "- Send a COMPACT template only (at most 7 days, at most 6 exercises per day). "
+        "The server expands it into a day-by-day calendar through end_date — "
+        "do NOT emit one entry per calendar date.\n"
+        "- Include Rest as a day with an empty exercises list when the rotation needs rest.\n"
+        "- Always set end_date (YYYY-MM-DD). Omit scheduled_date on template days.\n"
+        "- Exercise raw_name short (2–4 words). target_reps short (e.g. '8' or '8-10').\n"
+        "- notes fields empty or one short phrase. Put long coaching in reply, not in tool args.\n"
+        f"Current program snapshot: {json.dumps(plan)[:1200]}\n"
+        f"Memory context:\n{mem}\n"
         f"{handoff_block}"
         f"Available tools: {json.dumps(tool_docs)}\n"
         "Respond with JSON only: "
         '{"tools":[{"name":"...","args":{...}}],"reply":"final user-facing reply"}.'
     )
-    decision = chat_json(
-        [
-            {"role": "system", "content": system},
-            {"role": "user", "content": message},
-        ]
-    )
+    try:
+        decision = chat_json(
+            [
+                {"role": "system", "content": system},
+                {"role": "user", "content": message},
+            ],
+            max_tokens=_GUIDE_JSON_MAX_TOKENS,
+        )
+    except LLMError:
+        # Never 500 the chat API because the model cut off mid-JSON.
+        return {
+            "reply": (
+                "I tried to save a plan, but the structured response was cut off "
+                "(plan JSON too large for one reply). "
+                "Ask me for a shorter 2–3 day plan to save, or create/edit it on the Plan page."
+            ),
+            "tool_results": [],
+            "mode": "guide",
+        }
+
     tool_results: list[dict[str, Any]] = []
     for call in decision.get("tools") or []:
         name = str(call.get("name") or "")

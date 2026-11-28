@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.agents.tools import TOOL_SPECS, dispatch_tool, tool_get_today_plan
-from app.llm import chat, chat_json
+from app.llm import LLMError, chat, chat_json
 from app.models import User
 
 TRAINER_TOOLS = {
@@ -38,19 +38,30 @@ def run_trainer(
         "Allow light same-day exercise swaps via swap_exercise_today. "
         "Do NOT replan the whole program. Prefer tools over guessing.\n"
         f"Active session id: {active_session_id}\n"
-        f"Today plan: {json.dumps(plan)}\n"
-        f"Memory context:\n{memory_context or '(none)'}\n"
+        f"Today plan: {json.dumps(plan)[:1200]}\n"
+        f"Memory context:\n{(memory_context or '(none)')[:1000]}\n"
         f"Available tools: {json.dumps(tool_docs)}\n"
         "Respond with JSON only: "
         '{"tools":[{"name":"...","args":{...}}],"reply":"final user-facing reply"}. '
         "You may call 0+ tools. Put the conversational reply in reply."
     )
-    decision = chat_json(
-        [
-            {"role": "system", "content": system},
-            {"role": "user", "content": message},
-        ]
-    )
+    try:
+        decision = chat_json(
+            [
+                {"role": "system", "content": system},
+                {"role": "user", "content": message},
+            ],
+            max_tokens=1024,
+        )
+    except LLMError:
+        return {
+            "reply": (
+                "I had trouble parsing that turn. "
+                "Try a shorter log like: `squat 100kg 5` or use the session strip."
+            ),
+            "tool_results": [],
+            "mode": "trainer",
+        }
     tool_results: list[dict[str, Any]] = []
     for call in decision.get("tools") or []:
         name = str(call.get("name") or "")

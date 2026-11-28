@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
-import { api, type Program, type ProgramPut } from '../api'
+import { Link, useSearchParams } from 'react-router-dom'
+import { api, type Program, type ProgramPut, type ProgramSummary } from '../api'
 import { AppNav } from '../components/AppNav'
+import { PlanDayList } from '../components/PlanDayList'
 
 type DraftExercise = {
   raw_name: string
@@ -16,6 +17,8 @@ type DraftDay = {
   scheduled_date: string
   exercises: DraftExercise[]
 }
+
+type PlanTab = 'active' | 'history'
 
 function emptyExercise(): DraftExercise {
   return { raw_name: '', target_sets: '', target_reps: '', notes: '' }
@@ -60,8 +63,18 @@ function programToDraft(p: Program): {
   }
 }
 
+function tabFromSearch(raw: string | null): PlanTab {
+  return raw === 'history' ? 'history' : 'active'
+}
+
 export function PlanPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tab = tabFromSearch(searchParams.get('tab'))
+
   const [program, setProgram] = useState<Program | null>(null)
+  const [history, setHistory] = useState<ProgramSummary[]>([])
+  const [historyLoaded, setHistoryLoaded] = useState(false)
+  const [historyError, setHistoryError] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const [goals, setGoals] = useState('')
   const [endDate, setEndDate] = useState('')
@@ -94,6 +107,31 @@ export function PlanPage() {
       setError(err instanceof Error ? err.message : 'Failed to load plan'),
     )
   }, [load])
+
+  useEffect(() => {
+    if (tab !== 'history' || historyLoaded) return
+    void (async () => {
+      try {
+        setHistoryError(null)
+        setHistory(await api.listPrograms())
+      } catch (err) {
+        setHistoryError(err instanceof Error ? err.message : 'Failed to load plan history')
+      } finally {
+        setHistoryLoaded(true)
+      }
+    })()
+  }, [tab, historyLoaded])
+
+  function setTab(next: PlanTab) {
+    setEditing(false)
+    if (next === 'history') {
+      setError(null)
+      setSearchParams({ tab: 'history' })
+    } else {
+      setHistoryError(null)
+      setSearchParams({})
+    }
+  }
 
   function startCreate() {
     setEditing(true)
@@ -141,6 +179,7 @@ export function PlanPage() {
       const saved = await api.putProgram(body)
       setProgram(saved)
       setEditing(false)
+      setHistoryLoaded(false)
       await load()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed')
@@ -155,16 +194,69 @@ export function PlanPage() {
       <main className="history plan-page">
         <div className="plan-header">
           <h1>Plan</h1>
-          <Link to="/plan/history">Plan history</Link>
         </div>
-        {error && <p className="error">{error}</p>}
 
-        {!loaded ? (
+        <div className="plan-tabs" role="tablist" aria-label="Plan views">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'active'}
+            className={tab === 'active' ? 'plan-tab is-on' : 'plan-tab'}
+            onClick={() => setTab('active')}
+          >
+            Active
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'history'}
+            className={tab === 'history' ? 'plan-tab is-on' : 'plan-tab'}
+            onClick={() => setTab('history')}
+          >
+            Plan history
+          </button>
+        </div>
+
+        {tab === 'history'
+          ? historyError && <p className="error">{historyError}</p>
+          : error && <p className="error">{error}</p>}
+
+        {tab === 'history' ? (
+          <section role="tabpanel" aria-label="Plan history">
+            {!historyLoaded ? (
+              <p className="muted">Loading…</p>
+            ) : (
+              <>
+                {history.length === 0 && !historyError && (
+                  <p className="muted">No plans yet.</p>
+                )}
+                <ul className="history-list">
+                  {history.map((p) => (
+                    <li key={p.id}>
+                      <Link to={`/plan/${p.id}`}>
+                        <span>
+                          Plan #{p.id}
+                          {p.goals
+                            ? ` — ${p.goals.slice(0, 60)}${p.goals.length > 60 ? '…' : ''}`
+                            : ''}
+                        </span>
+                        <span className={`status ${p.status}`}>{p.status}</span>
+                        <span className="muted">{new Date(p.created_at).toLocaleString()}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+        ) : !loaded ? (
           <p className="muted">Loading…</p>
         ) : editing ? (
           <form className="plan-editor" onSubmit={onSave}>
             <p className="muted">
               Saving creates a <strong>new</strong> active plan and archives the previous one.
+              Template days without dates are expanded into a day-by-day calendar through the end
+              date.
             </p>
             <label>
               Goals
@@ -185,7 +277,7 @@ export function PlanPage() {
 
             {days.map((day, di) => (
               <fieldset key={di} className="plan-day">
-                <legend>Day {day.day_index || di + 1}</legend>
+                <legend>Template day {day.day_index || di + 1}</legend>
                 <div className="row">
                   <label>
                     Label
@@ -196,7 +288,7 @@ export function PlanPage() {
                         next[di] = { ...day, label: e.target.value }
                         setDays(next)
                       }}
-                      placeholder="Push / Upper / …"
+                      placeholder="Push / Rest / …"
                     />
                   </label>
                   <label>
@@ -217,7 +309,6 @@ export function PlanPage() {
                     <input
                       placeholder="Exercise"
                       value={ex.raw_name}
-                      required={ei === 0}
                       onChange={(e) => {
                         const next = [...days]
                         const exercises = [...day.exercises]
@@ -269,7 +360,7 @@ export function PlanPage() {
               className="secondary"
               onClick={() => setDays([...days, emptyDay(days.length + 1)])}
             >
-              Add day
+              Add template day
             </button>
 
             <div className="row">
@@ -315,26 +406,7 @@ export function PlanPage() {
                 Edit / replace plan
               </button>
             </div>
-            {program.days.map((d) => (
-              <section key={d.id ?? d.day_index} className="plan-day-view">
-                <h2>
-                  Day {d.day_index}
-                  {d.label ? ` · ${d.label}` : ''}
-                  {d.scheduled_date ? ` · ${d.scheduled_date}` : ''}
-                </h2>
-                <ul className="set-list">
-                  {d.exercises.map((e) => (
-                    <li key={e.id ?? `${e.canonical_name}-${e.order_index}`}>
-                      <strong>{e.canonical_name}</strong>
-                      {e.target_sets != null || e.target_reps
-                        ? ` · ${e.target_sets ?? '?'}×${e.target_reps ?? '?'}`
-                        : ''}
-                      {e.notes ? ` — ${e.notes}` : ''}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
+            <PlanDayList key={program.id} program={program} />
           </>
         )}
       </main>

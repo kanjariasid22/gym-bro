@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { api, type Program } from '../api'
 import { AppNav } from '../components/AppNav'
+import { PlanDayList } from '../components/PlanDayList'
 
 export function PlanDetailPage() {
   const { id } = useParams()
@@ -30,7 +31,7 @@ export function PlanDetailPage() {
       <main className="history plan-page">
         <div className="plan-header">
           <h1>Plan #{programId}</h1>
-          <Link to="/plan/history">← Plan history</Link>
+          <Link to="/plan?tab=history">← Plan history</Link>
         </div>
         {error && <p className="error">{error}</p>}
         {!program && !error && <p className="muted">Loading…</p>}
@@ -56,24 +57,7 @@ export function PlanDetailPage() {
                 </p>
               )}
             </div>
-            {program.days.map((d) => (
-              <section key={d.id ?? d.day_index} className="plan-day-view">
-                <h2>
-                  Day {d.day_index}
-                  {d.label ? ` · ${d.label}` : ''}
-                </h2>
-                <ul className="set-list">
-                  {d.exercises.map((e) => (
-                    <li key={e.id ?? `${e.canonical_name}-${e.order_index}`}>
-                      <strong>{e.canonical_name}</strong>
-                      {e.target_sets != null || e.target_reps
-                        ? ` · ${e.target_sets ?? '?'}×${e.target_reps ?? '?'}`
-                        : ''}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
+            <PlanDayList key={program.id} program={program} />
           </>
         )}
       </main>
