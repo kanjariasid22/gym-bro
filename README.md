@@ -21,7 +21,8 @@ One chat. Two modes (**Guide** plans, **Trainer** logs). Shared workout ledger +
 |------|------|
 | `backend/` | FastAPI + agents + SQLite + memory |
 | `frontend/` | Vite + React + TypeScript SPA |
-| `docker-compose.yml` | Deploy stub (not required for local) |
+| `docker-compose.yml` | Production: nginx SPA + `/api` → FastAPI |
+| [`DEPLOY.md`](./DEPLOY.md) | Step-by-step EC2 + Docker deploy |
 
 ## Local run
 
@@ -59,6 +60,18 @@ npm run dev
 8. Use **Load earlier** to paginate chat.
 
 **Cancel** closes the session without the full Guide handoff.
+
+## Deploy (EC2)
+
+Production layout: nginx on port **80** serves the SPA and proxies `/api/` to FastAPI. Data stays in `./data` on the host.
+
+```bash
+cp .env.example .env   # set secrets + CORS_ORIGINS=http://YOUR_EC2_IP
+mkdir -p data/memory
+docker compose up -d --build
+```
+
+Full walkthrough (AWS security group, SSH, `.env`, smoke tests): **[`DEPLOY.md`](./DEPLOY.md)**.
 
 ## Memory vs DB
 

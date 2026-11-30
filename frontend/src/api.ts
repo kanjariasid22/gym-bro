@@ -1,3 +1,4 @@
+// Local Vite: http://localhost:8000. Docker/nginx prod build: /api (same origin).
 const API_BASE = import.meta.env.VITE_API_BASE ?? 'http://localhost:8000'
 
 export type Unit = 'kg' | 'lbs'
