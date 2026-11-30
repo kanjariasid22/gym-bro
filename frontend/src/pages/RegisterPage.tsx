@@ -8,6 +8,7 @@ export function RegisterPage() {
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [authKey, setAuthKey] = useState('')
   const [unit, setUnit] = useState<Unit>('kg')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -17,7 +18,7 @@ export function RegisterPage() {
     setBusy(true)
     setError(null)
     try {
-      const user = await api.register(email, password, unit)
+      const user = await api.register(email, password, unit, authKey)
       setUser(user)
       navigate('/')
     } catch (err) {
@@ -55,6 +56,16 @@ export function RegisterPage() {
             required
             minLength={8}
             autoComplete="new-password"
+          />
+        </label>
+        <label>
+          Auth key
+          <input
+            type="password"
+            value={authKey}
+            onChange={(e) => setAuthKey(e.target.value)}
+            required
+            autoComplete="off"
           />
         </label>
         <label>

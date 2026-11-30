@@ -20,6 +20,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     unit_preference: UnitPreference = UnitPreference.kg
+    auth_key: str = Field(min_length=1, max_length=256)
 
 
 class LoginRequest(BaseModel):

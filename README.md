@@ -27,7 +27,7 @@ One chat. Two modes (**Guide** plans, **Trainer** logs). Shared workout ledger +
 
 ```bash
 cp .env.example .env
-# set JWT_SECRET, GEMINI_API_KEY (app LLM), and GROQ_API_KEY (Cognis extraction)
+# set JWT_SECRET, AUTH_KEY (signup gate), GEMINI_API_KEY (app LLM), and GROQ_API_KEY (Cognis extraction)
 # App chat/agents use Gemini; Cognis embeddings use Gemini; Cognis extraction uses Groq
 
 # API

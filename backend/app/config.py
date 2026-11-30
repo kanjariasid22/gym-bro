@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     jwt_secret: str = Field(default="dev-only-change-me")
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60 * 24 * 7  # 7 days
+    # Temp signup gate — RegisterRequest.auth_key must match AUTH_KEY
+    auth_key: str = ""
 
     database_url: str = "sqlite:///./data/gymbro.db"
     memory_data_dir: str = "./data/memory"

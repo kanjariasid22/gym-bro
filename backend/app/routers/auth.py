@@ -1,7 +1,10 @@
+import secrets
+
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import get_db
 from app.models import User
 from app.schemas import LoginRequest, RegisterRequest, UserOut
@@ -27,6 +30,11 @@ def register(
     response: Response,
     db: Session = Depends(get_db),
 ) -> User:
+    expected = get_settings().auth_key.strip()
+    # Temp invite gate so random signups cannot burn LLM quota
+    if not expected or not secrets.compare_digest(payload.auth_key.strip(), expected):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid auth key")
+
     existing = db.scalar(select(User).where(User.email == payload.email.lower()))
     if existing:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")

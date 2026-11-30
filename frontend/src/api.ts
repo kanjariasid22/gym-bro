@@ -167,10 +167,15 @@ export const api = {
   health: () =>
     request<{ status: string; groq_configured: boolean; memory_backend?: string }>('/health'),
   me: () => request<User>('/me'),
-  register: (email: string, password: string, unit_preference: Unit = 'kg') =>
+  register: (
+    email: string,
+    password: string,
+    unit_preference: Unit = 'kg',
+    auth_key: string,
+  ) =>
     request<User>('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ email, password, unit_preference }),
+      body: JSON.stringify({ email, password, unit_preference, auth_key }),
     }),
   login: (email: string, password: string) =>
     request<User>('/auth/login', {
