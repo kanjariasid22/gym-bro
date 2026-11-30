@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { api, type Program, type ProgramPut, type ProgramSummary } from '../api'
+import {
+  api,
+  type Program,
+  type ProgramPut,
+  type ProgramSummary,
+  type WorkoutSession,
+} from '../api'
 import { AppNav } from '../components/AppNav'
 import { PlanDayList } from '../components/PlanDayList'
+import { localDateIso, materializeCalendarDays } from '../planCalendar'
 
 type DraftExercise = {
   raw_name: string
@@ -72,6 +79,7 @@ export function PlanPage() {
   const tab = tabFromSearch(searchParams.get('tab'))
 
   const [program, setProgram] = useState<Program | null>(null)
+  const [sessions, setSessions] = useState<WorkoutSession[]>([])
   const [history, setHistory] = useState<ProgramSummary[]>([])
   const [historyLoaded, setHistoryLoaded] = useState(false)
   const [historyError, setHistoryError] = useState<string | null>(null)
@@ -93,11 +101,21 @@ export function PlanPage() {
       setEndDate(d.end_date)
       setNotes(d.notes)
       setDays(d.days)
+      const cal = materializeCalendarDays(p)
+      const dates = cal.map((x) => x.scheduled_date).filter(Boolean) as string[]
+      const from = dates[0] ?? localDateIso()
+      const to = dates.at(-1) ?? p.end_date ?? from
+      try {
+        setSessions(await api.listSessions({ from, to, limit: 200 }))
+      } catch {
+        setSessions([])
+      }
     } else {
       setGoals('')
       setEndDate('')
       setNotes('')
       setDays([emptyDay(1)])
+      setSessions([])
     }
     setLoaded(true)
   }, [])
@@ -406,7 +424,7 @@ export function PlanPage() {
                 Edit / replace plan
               </button>
             </div>
-            <PlanDayList key={program.id} program={program} />
+            <PlanDayList key={program.id} program={program} sessions={sessions} />
           </>
         )}
       </main>

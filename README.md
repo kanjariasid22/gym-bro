@@ -14,7 +14,6 @@ One chat. Two modes (**Guide** plans, **Trainer** logs). Shared workout ledger +
 | **LLM** | Gemini for Guide/Trainer/chat/canonicalize; Groq only for Cognis fact extraction |
 | **Memory** | Cognis when `GEMINI_API_KEY` is set (Gemini embeddings + Groq extraction); otherwise local store under `MEMORY_DATA_DIR` |
 | **LangGraph-shaped router** | Hard session state beats intent → Guide or Trainer |
-| **Shared domain tools** | Start/complete/cancel, log sets, upsert program — used by REST buttons and agents |
 
 ## Layout
 

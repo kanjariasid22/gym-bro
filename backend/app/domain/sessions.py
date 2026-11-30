@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import SessionStatus, WorkoutSession
+from app.models import SetLog, SessionStatus, WorkoutSession
 
 
 def get_active_session(db: Session, user_id: int) -> WorkoutSession | None:
@@ -75,15 +75,47 @@ def cancel_workout(db: Session, user_id: int, session_id: int) -> WorkoutSession
     return session
 
 
-def list_sessions(db: Session, user_id: int, limit: int = 50) -> list[WorkoutSession]:
-    return list(
-        db.scalars(
-            select(WorkoutSession)
-            .where(WorkoutSession.user_id == user_id)
-            .order_by(WorkoutSession.started_at.desc())
-            .limit(limit)
-        ).all()
+def _utc_bounds(from_date: date | None, to_date: date | None) -> tuple[datetime | None, datetime | None]:
+    # Query params are calendar dates; compare against UTC day bounds for started_at.
+    start = datetime.combine(from_date, time.min, tzinfo=timezone.utc) if from_date else None
+    end = (
+        datetime.combine(to_date + timedelta(days=1), time.min, tzinfo=timezone.utc)
+        if to_date
+        else None
     )
+    return start, end
+
+
+def list_sessions(
+    db: Session,
+    user_id: int,
+    *,
+    limit: int = 50,
+    from_date: date | None = None,
+    to_date: date | None = None,
+) -> list[tuple[WorkoutSession, int]]:
+    """Return sessions with set_count (no full set row load)."""
+    set_count_sq = (
+        select(func.count(SetLog.id))
+        .where(SetLog.session_id == WorkoutSession.id)
+        .correlate(WorkoutSession)
+        .scalar_subquery()
+    )
+
+    stmt = (
+        select(WorkoutSession, set_count_sq)
+        .where(WorkoutSession.user_id == user_id)
+        .order_by(WorkoutSession.started_at.desc())
+        .limit(limit)
+    )
+    start_bound, end_bound = _utc_bounds(from_date, to_date)
+    if start_bound is not None:
+        stmt = stmt.where(WorkoutSession.started_at >= start_bound)
+    if end_bound is not None:
+        stmt = stmt.where(WorkoutSession.started_at < end_bound)
+
+    rows = db.execute(stmt).all()
+    return [(session, int(count or 0)) for session, count in rows]
 
 
 def get_session_detail(db: Session, user_id: int, session_id: int) -> WorkoutSession:

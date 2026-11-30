@@ -5,11 +5,15 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { api, type ChatMessage, type SetLog, type WorkoutSession } from '../api'
 import { useAuth } from '../AuthContext'
 import { AppNav } from '../components/AppNav'
 import { useTrainingMode } from '../TrainingMode'
+import { localDateIso } from '../planCalendar'
+
+const SWIPE_THRESHOLD_PX = 60 // phone pane switch threshold
 
 function isAbortError(err: unknown): boolean {
   return (
@@ -29,8 +33,11 @@ export function ChatPage() {
   const [busy, setBusy] = useState(false)
   const [chatPending, setChatPending] = useState(false)
   const [loadingEarlier, setLoadingEarlier] = useState(false)
+  // Phone-only: chat vs workout-tracking panes (desktop shows both)
+  const [mobilePane, setMobilePane] = useState<'chat' | 'tracking'>('chat')
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const chatAbortRef = useRef<AbortController | null>(null)
+  const swipeStartX = useRef<number | null>(null)
 
   const [rawName, setRawName] = useState('')
   const [weight, setWeight] = useState('')
@@ -38,6 +45,23 @@ export function ChatPage() {
   const [notes, setNotes] = useState('')
 
   const mode = session?.status === 'active' ? 'trainer' : 'guide'
+
+  function isPhoneViewport() {
+    return window.matchMedia('(max-width: 900px)').matches
+  }
+
+  function onSwipePointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    if (!isPhoneViewport()) return
+    swipeStartX.current = e.clientX
+  }
+
+  function onSwipePointerUp(e: ReactPointerEvent<HTMLDivElement>) {
+    if (!isPhoneViewport() || swipeStartX.current == null) return
+    const dx = e.clientX - swipeStartX.current
+    swipeStartX.current = null
+    if (dx <= -SWIPE_THRESHOLD_PX) setMobilePane('tracking')
+    else if (dx >= SWIPE_THRESHOLD_PX) setMobilePane('chat')
+  }
 
   useEffect(() => {
     setLive(mode === 'trainer')
@@ -273,8 +297,13 @@ export function ChatPage() {
       <div className="stage">
         {error && <p className="error banner">{error}</p>}
 
-        <div className="main-grid">
+        <div
+          className={`main-grid mobile-pane-${mobilePane}`}
+          onPointerDown={onSwipePointerDown}
+          onPointerUp={onSwipePointerUp}
+        >
           <section className="chat-panel">
+            <p className="muted swipe-hint">Swipe left for workout tracking</p>
             <button
               type="button"
               className="secondary"
@@ -326,9 +355,10 @@ export function ChatPage() {
             </form>
           </section>
 
-          <aside className="session-strip">
+          <aside className="workout-tracking">
+            <p className="muted swipe-hint">Swipe right for chat</p>
             <div className="strip-head">
-              <h2>Session strip</h2>
+              <h2>Workout tracking</h2>
               <div className="session-controls">
                 {session?.status === 'active' ? (
                   <>
@@ -353,7 +383,15 @@ export function ChatPage() {
             </div>
             {session?.status === 'active' ? (
               <>
-                <p className="muted">Session #{session.id}</p>
+                <p className="muted">
+                  {localDateIso(new Date(session.started_at))}
+                  {session.started_at
+                    ? ` · ${new Date(session.started_at).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}`
+                    : ''}
+                </p>
                 <ul className="set-list">
                   {sets.length === 0 && <li className="muted">No sets yet</li>}
                   {sets.map((s) => (

@@ -7,6 +7,7 @@ import { LoginPage } from './pages/LoginPage'
 import { PlanDetailPage } from './pages/PlanDetailPage'
 import { PlanHistoryPage } from './pages/PlanHistoryPage'
 import { PlanPage } from './pages/PlanPage'
+import { ProfilePage } from './pages/ProfilePage'
 import { RegisterPage } from './pages/RegisterPage'
 import { SessionDetailPage } from './pages/SessionDetailPage'
 
@@ -88,6 +89,14 @@ export default function App() {
         element={
           <Protected>
             <SessionDetailPage />
+          </Protected>
+        }
+      />
+      <Route
+        path="/profile"
+        element={
+          <Protected>
+            <ProfilePage />
           </Protected>
         }
       />

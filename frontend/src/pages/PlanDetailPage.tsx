@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Link, Navigate, useParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { api, type Program } from '../api'
 import { AppNav } from '../components/AppNav'
 import { PlanDayList } from '../components/PlanDayList'
 
 export function PlanDetailPage() {
   const { id } = useParams()
+  const navigate = useNavigate()
   const programId = Number(id)
   const [program, setProgram] = useState<Program | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -31,7 +32,13 @@ export function PlanDetailPage() {
       <main className="history plan-page">
         <div className="plan-header">
           <h1>Plan #{programId}</h1>
-          <Link to="/plan?tab=history">← Plan history</Link>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => navigate('/plan?tab=history')}
+          >
+            ← Plan history
+          </button>
         </div>
         {error && <p className="error">{error}</p>}
         {!program && !error && <p className="muted">Loading…</p>}

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { api, type SessionDetail, type SetLog, type Unit } from '../api'
 import { AppNav } from '../components/AppNav'
 
 export function SessionDetailPage() {
   const { id } = useParams()
+  const navigate = useNavigate()
   const sessionId = Number(id)
   const [detail, setDetail] = useState<SessionDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -54,15 +55,23 @@ export function SessionDetailPage() {
     <div className="shell">
       <AppNav />
       <main className="history">
-        <p>
-          <Link to="/history">← Workout history</Link>
+        <p className="back-row">
+          <button type="button" className="secondary" onClick={() => navigate('/plan')}>
+            ← Plan
+          </button>
         </p>
-        <h1>Session #{sessionId}</h1>
-        {detail && (
-          <p className="muted">
-            {detail.status} · started {new Date(detail.started_at).toLocaleString()}
-          </p>
-        )}
+        <h1>
+          {detail
+            ? new Date(detail.started_at).toLocaleString(undefined, {
+                weekday: 'short',
+                month: 'short',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              })
+            : `Workout ${sessionId}`}
+        </h1>
+        {detail && <p className="muted">{detail.status}</p>}
         {error && <p className="error">{error}</p>}
 
         <div className="table-scroll">

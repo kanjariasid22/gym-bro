@@ -78,6 +78,7 @@ export interface WorkoutSession {
   started_at: string
   ended_at: string | null
   summary: string | null
+  set_count?: number
 }
 
 export interface SetLog {
@@ -178,7 +179,16 @@ export const api = {
     }),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
   getActiveSession: () => request<WorkoutSession | null>('/sessions/active'),
-  listSessions: () => request<WorkoutSession[]>('/sessions'),
+  listSessions: (opts?: { from?: string; to?: string; limit?: number }) => {
+    const qs = new URLSearchParams()
+    if (opts?.from) qs.set('from', opts.from)
+    if (opts?.to) qs.set('to', opts.to)
+    if (opts?.limit != null) qs.set('limit', String(opts.limit))
+    const suffix = qs.toString() ? `?${qs}` : ''
+    return request<WorkoutSession[]>(`/sessions${suffix}`)
+  },
+  patchMe: (body: { unit_preference: Unit }) =>
+    request<User>('/me', { method: 'PATCH', body: JSON.stringify(body) }),
   getSession: (id: number) => request<SessionDetail>(`/sessions/${id}`),
   startSession: () => request<WorkoutSession>('/sessions/start', { method: 'POST' }),
   completeSession: (id: number) =>

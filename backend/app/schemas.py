@@ -34,6 +34,10 @@ class UserOut(OrmModel):
     created_at: datetime
 
 
+class UserPatch(BaseModel):
+    unit_preference: UnitPreference
+
+
 # --- Program ---
 
 
@@ -126,6 +130,8 @@ class SessionOut(OrmModel):
     started_at: datetime
     ended_at: datetime | None
     summary: str | None
+    # Populated on list; 0 on start/active unless computed
+    set_count: int = 0
 
 
 class SessionDetailOut(SessionOut):
