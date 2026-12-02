@@ -284,10 +284,35 @@ def search_memory(
     return _get_local().search(query, owner_id=owner_id, agent_id=agent_id, limit=limit)
 
 
+def _patch_cognis_extraction_max_tokens() -> None:
+    """Cognis does not pass max_tokens; litellm then asks for ~2048 and Groq free OTPM rejects."""
+    from cognis.extraction.extractor import SyncFactExtractor
+
+    if getattr(SyncFactExtractor, "_gymbro_max_tokens_patched", False):
+        return
+
+    max_tokens = get_settings().groq_extraction_max_tokens
+
+    def _llm_call(self, prompt: str) -> str:  # noqa: ANN001
+        import litellm
+
+        response = litellm.completion(
+            model=self._config.llm_model,
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0,
+            max_tokens=max_tokens,
+        )
+        return response.choices[0].message.content.strip()
+
+    SyncFactExtractor._llm_call = _llm_call  # type: ignore[method-assign]
+    SyncFactExtractor._gymbro_max_tokens_patched = True  # type: ignore[attr-defined]
+
+
 def _cognis_add(messages, *, owner_id, agent_id, session_id):
     from cognis import Cognis, CognisConfig
 
     settings = get_settings()
+    _patch_cognis_extraction_max_tokens()
     # Extraction stays on Groq; embeddings use gemini_api_key below.
     model = f"groq/{settings.groq_fast_model}"
     config = CognisConfig(llm_model=model)
@@ -309,6 +334,7 @@ def _cognis_context(messages, *, owner_id, agent_id, session_id):
     from cognis import Cognis, CognisConfig
 
     settings = get_settings()
+    _patch_cognis_extraction_max_tokens()
     # Extraction model for Cognis internals — Groq (not app.llm / Gemini).
     model = f"groq/{settings.groq_fast_model}"
     config = CognisConfig(llm_model=model)
@@ -330,6 +356,7 @@ def _cognis_search(query, *, owner_id, agent_id, limit):
     from cognis import Cognis, CognisConfig
 
     settings = get_settings()
+    _patch_cognis_extraction_max_tokens()
     # Same Groq extraction model as add/context for Cognis consistency.
     model = f"groq/{settings.groq_fast_model}"
     config = CognisConfig(llm_model=model)

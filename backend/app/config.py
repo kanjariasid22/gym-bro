@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     groq_model: str = "qwen/qwen3.8-27b"
     groq_fast_model: str = "qwen/qwen3.8-27b"
+    # Cognis/litellm defaults ~2048; Groq free OTPM is often 1000 — stay under it
+    groq_extraction_max_tokens: int = 512
 
     jwt_secret: str = Field(default="dev-only-change-me")
     jwt_algorithm: str = "HS256"
