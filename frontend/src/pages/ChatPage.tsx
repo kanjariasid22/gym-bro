@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -10,10 +11,42 @@ import {
 import { api, type ChatMessage, type SetLog, type WorkoutSession } from '../api'
 import { useAuth } from '../AuthContext'
 import { AppNav } from '../components/AppNav'
+import { ModeStatus } from '../components/ModeStatus'
 import { useTrainingMode } from '../TrainingMode'
 import { localDateIso } from '../planCalendar'
 
 const SWIPE_THRESHOLD_PX = 60 // phone pane switch threshold
+const CHAT_PAGE_SIZE = 30
+
+function ArrowUp() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M8 12.5V3.5M8 3.5L3.5 8M8 3.5L12.5 8"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function ArrowDown() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M8 3.5V12.5M8 12.5L3.5 8M8 12.5L12.5 8"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
 
 function isAbortError(err: unknown): boolean {
   return (
@@ -33,9 +66,19 @@ export function ChatPage() {
   const [busy, setBusy] = useState(false)
   const [chatPending, setChatPending] = useState(false)
   const [loadingEarlier, setLoadingEarlier] = useState(false)
+  const [canLoadEarlier, setCanLoadEarlier] = useState(false)
   // Phone-only: chat vs workout-tracking panes (desktop shows both)
   const [mobilePane, setMobilePane] = useState<'chat' | 'tracking'>('chat')
   const bottomRef = useRef<HTMLDivElement | null>(null)
+  const logRef = useRef<HTMLDivElement | null>(null)
+  const [awayFromLatest, setAwayFromLatest] = useState(false)
+  const [atTop, setAtTop] = useState(true)
+  // 'bottom' sticks to the newest message. 'earlier' keeps the viewport and
+  // steps it upward. Cleared to 'idle' inside the layout effect so a second
+  // pass cannot fall through and jump to the latest message.
+  const scrollIntent = useRef<'idle' | 'bottom' | 'earlier'>('bottom')
+  const earlierAnchor = useRef<{ height: number; top: number } | null>(null)
+  const loadingEarlierRef = useRef(false)
   const chatAbortRef = useRef<AbortController | null>(null)
   const swipeStartX = useRef<number | null>(null)
 
@@ -79,7 +122,9 @@ export function ChatPage() {
   }, [])
 
   const loadMessages = useCallback(async () => {
-    const rows = await api.getChatMessages()
+    const rows = await api.getChatMessages(undefined, CHAT_PAGE_SIZE)
+    scrollIntent.current = 'bottom'
+    setCanLoadEarlier(rows.length >= CHAT_PAGE_SIZE)
     setMessages(rows)
   }, [])
 
@@ -93,21 +138,87 @@ export function ChatPage() {
     })()
   }, [refreshSession, loadMessages])
 
-  useEffect(() => {
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    bottomRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' })
+  function noteLogPosition(el: HTMLDivElement, top: number) {
+    const distance = el.scrollHeight - top - el.clientHeight
+    const away = distance > 160
+    const topLocked = top < 8
+    setAwayFromLatest((prev) => (prev === away ? prev : away))
+    setAtTop((prev) => (prev === topLocked ? prev : topLocked))
+  }
+
+  useLayoutEffect(() => {
+    const el = logRef.current
+    if (!el) return
+    const intent = scrollIntent.current
+    if (intent === 'earlier' && earlierAnchor.current) {
+      const { height, top } = earlierAnchor.current
+      const delta = el.scrollHeight - height
+      const next = Math.max(0, top + delta - el.clientHeight * 0.85)
+      earlierAnchor.current = null
+      scrollIntent.current = 'idle'
+      // Assign scrollTop directly. A smooth scrollTo after this is ignored
+      // on later clicks, which left the view parked on the previous messages.
+      el.scrollTop = next
+      noteLogPosition(el, next)
+      return
+    }
+    if (intent === 'bottom') {
+      scrollIntent.current = 'idle'
+      el.scrollTop = el.scrollHeight
+      noteLogPosition(el, el.scrollTop)
+    }
   }, [messages])
 
+  function onLogScroll() {
+    const el = logRef.current
+    if (!el) return
+    noteLogPosition(el, el.scrollTop)
+  }
+
+  function jumpToLatest() {
+    const el = logRef.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+    noteLogPosition(el, el.scrollTop)
+  }
+
+  function stepLogUp() {
+    const el = logRef.current
+    if (!el) return
+    const next = Math.max(0, el.scrollTop - el.clientHeight * 0.85)
+    el.scrollTop = next
+    noteLogPosition(el, next)
+  }
+
   async function loadEarlier() {
-    if (!messages.length) return
+    const el = logRef.current
+    if (!el || !messages.length || loadingEarlierRef.current) return
+    if (!canLoadEarlier) {
+      stepLogUp()
+      return
+    }
+    loadingEarlierRef.current = true
     setLoadingEarlier(true)
     setError(null)
     try {
-      const earlier = await api.getChatMessages(messages[0].id)
-      setMessages((prev) => [...earlier, ...prev])
+      const earlier = await api.getChatMessages(messages[0].id, CHAT_PAGE_SIZE)
+      if (earlier.length < CHAT_PAGE_SIZE) setCanLoadEarlier(false)
+      const seen = new Set(messages.map((m) => m.id))
+      const fresh = earlier.filter((m) => !seen.has(m.id))
+      if (fresh.length === 0) {
+        setCanLoadEarlier(false)
+        stepLogUp()
+        return
+      }
+      earlierAnchor.current = { height: el.scrollHeight, top: el.scrollTop }
+      scrollIntent.current = 'earlier'
+      setMessages((prev) => [...fresh, ...prev])
     } catch (err) {
+      scrollIntent.current = 'idle'
+      earlierAnchor.current = null
       setError(err instanceof Error ? err.message : 'Load earlier failed')
     } finally {
+      loadingEarlierRef.current = false
       setLoadingEarlier(false)
     }
   }
@@ -198,6 +309,7 @@ export function ChatPage() {
       mode: null,
       created_at: new Date().toISOString(),
     }
+    scrollIntent.current = 'bottom'
     setMessages((prev) => [...prev, optimistic])
     try {
       const res = await api.postChat(text, { signal: ac.signal })
@@ -205,6 +317,7 @@ export function ChatPage() {
       await loadMessages()
       await refreshSession()
     } catch (err) {
+      scrollIntent.current = 'bottom'
       setMessages((prev) => prev.filter((m) => m.id !== optimistic.id))
       setDraft(text)
       if (!isAbortError(err)) {
@@ -304,15 +417,28 @@ export function ChatPage() {
         >
           <section className="chat-panel">
             <p className="muted swipe-hint">Swipe left for workout tracking</p>
+            <div className="chat-log-wrap">
+            <ModeStatus className="mode-status-desktop" />
             <button
               type="button"
-              className="secondary"
-              disabled={loadingEarlier || messages.length === 0}
+              className="chat-jump chat-jump-earlier"
+              disabled={loadingEarlier || messages.length === 0 || (atTop && !canLoadEarlier)}
+              aria-label={loadingEarlier ? 'Loading earlier messages' : 'Load earlier'}
               onClick={() => void loadEarlier()}
             >
-              {loadingEarlier ? 'Loading…' : 'Load earlier'}
+              <ArrowUp />
             </button>
-            <div className="chat-log">
+            {awayFromLatest && (
+              <button
+                type="button"
+                className="chat-jump chat-jump-latest"
+                aria-label="Latest message"
+                onClick={jumpToLatest}
+              >
+                <ArrowDown />
+              </button>
+            )}
+            <div className="chat-log" ref={logRef} onScroll={onLogScroll}>
               <div className="chat-spacer" />
               {messages.length === 0 && (
                 <p className="muted chat-empty">
@@ -328,6 +454,7 @@ export function ChatPage() {
                 </div>
               ))}
               <div ref={bottomRef} />
+            </div>
             </div>
             <form className="chat-compose" onSubmit={(e) => void sendChat(e)}>
               <textarea

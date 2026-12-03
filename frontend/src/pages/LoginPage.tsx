@@ -28,6 +28,10 @@ export function LoginPage() {
 
   return (
     <div className="auth-page">
+      <div className="auth-stage">
+        <div className="auth-hero" aria-hidden="true">
+          <span className="brand-mark">GB</span>
+        </div>
       <form className="auth-form" onSubmit={onSubmit}>
         <span className="brand-mark" aria-hidden="true">
           GB
@@ -63,6 +67,7 @@ export function LoginPage() {
           No account? <Link to="/register">Register</Link>
         </p>
       </form>
+      </div>
     </div>
   )
 }

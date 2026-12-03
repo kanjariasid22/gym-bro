@@ -1,6 +1,6 @@
 import { NavLink } from 'react-router-dom'
 import { useAuth } from '../AuthContext'
-import { useTrainingMode } from '../TrainingMode'
+import { ModeStatus } from './ModeStatus'
 
 function linkClass({ isActive }: { isActive: boolean }) {
   return isActive ? 'nav-link active' : 'nav-link'
@@ -24,7 +24,6 @@ function PrimaryLinks() {
 
 export function AppNav() {
   const { logout } = useAuth()
-  const { live } = useTrainingMode()
   return (
     <>
       <header className="rail">
@@ -33,23 +32,12 @@ export function AppNav() {
             GB
           </span>
           <span className="brand">GymBro</span>
+          <ModeStatus className="mode-status-phone" />
         </div>
         <nav className="rail-nav" aria-label="Primary">
           <PrimaryLinks />
         </nav>
         <div className="rail-foot">
-          <div
-            className="mode-toggle"
-            role="status"
-            aria-label={live ? 'Trainer mode' : 'Guide mode'}
-          >
-            <span aria-hidden="true" className={live ? undefined : 'is-on'}>
-              Guide
-            </span>
-            <span aria-hidden="true" className={live ? 'is-on' : undefined}>
-              Trainer
-            </span>
-          </div>
           <button type="button" className="linkish rail-logout" onClick={() => void logout()}>
             Log out
           </button>

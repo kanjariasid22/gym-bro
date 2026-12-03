@@ -30,6 +30,10 @@ export function RegisterPage() {
 
   return (
     <div className="auth-page">
+      <div className="auth-stage">
+        <div className="auth-hero" aria-hidden="true">
+          <span className="brand-mark">GB</span>
+        </div>
       <form className="auth-form" onSubmit={onSubmit}>
         <span className="brand-mark" aria-hidden="true">
           GB
@@ -82,6 +86,7 @@ export function RegisterPage() {
           Already have an account? <Link to="/login">Sign in</Link>
         </p>
       </form>
+      </div>
     </div>
   )
 }
