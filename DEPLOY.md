@@ -6,13 +6,14 @@ This guide gets the **current** app live on a single Linux EC2 instance.
 
 - Multi-stage frontend Docker build (builds the SPA inside the image)
 - nginx serves the UI and proxies `/api/` → the FastAPI container
-- Only **port 80** is published; API is not exposed on the public internet
+- **Caddy** publishes **80/443** (HTTPS) and reverse-proxies to `web` — `web` must **not** bind host port 80
 - SQLite + memory data persist in a host folder `./data`
 
 **What you do manually**
 
 - Create/configure the EC2 machine, security group, and `.env`
 - Copy the project onto the server and run Compose
+- Point DNS at the instance; set `CORS_ORIGINS` to `https://your.domain`
 - Smoke-test in the browser
 
 ---
@@ -20,16 +21,21 @@ This guide gets the **current** app live on a single Linux EC2 instance.
 ## Architecture (after deploy)
 
 ```
-Browser  →  http://YOUR_EC2_IP/
+Browser  →  https://your.domain
               │
               ▼
-         [web: nginx :80]
+         [caddy :80/:443]
+              │
+              ▼
+         [web: nginx :80]   (internal)
            ├─ /          → static React SPA
            └─ /api/...   → proxy → [api: uvicorn :8000]
                                       └─ ./data (SQLite + memory)
 ```
 
 Local development is unchanged: Vite on `:5173`, API on `:8000`.
+
+**Port conflict note:** If you see `Bind for 0.0.0.0:80 failed: port is already allocated`, something (usually an old `gym-bro-caddy-1` or `web`) already owns 80. Do not publish `80:80` on `web` when Caddy is in use.
 
 ---
 
