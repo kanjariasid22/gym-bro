@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -10,6 +11,8 @@ from sqlalchemy.orm import Session
 from app.agents.tools import TOOL_SPECS, dispatch_tool, tool_get_today_plan
 from app.llm import LLMError, chat, chat_json
 from app.models import User
+
+logger = logging.getLogger(__name__)
 
 GUIDE_TOOLS = {"get_today_plan", "upsert_program", "start_workout"}
 
@@ -63,13 +66,15 @@ def run_guide(
             ],
             max_tokens=_GUIDE_JSON_MAX_TOKENS,
         )
-    except LLMError:
-        # Never 500 the chat API because the model cut off mid-JSON.
+    except LLMError as exc:
+        # Catches truncated JSON, Gemini 429/503, parse failures — not only "plan too big".
+        logger.warning("Guide chat_json failed: %s", exc)
         return {
             "reply": (
-                "I tried to save a plan, but the structured response was cut off "
-                "(plan JSON too large for one reply). "
-                "Ask me for a shorter 2–3 day plan to save, or create/edit it on the Plan page."
+                "I couldn't finish saving a structured plan just now "
+                f"({type(exc).__name__}: {str(exc)[:180]}). "
+                "Ask for a shorter 2–3 day template (not one entry per calendar day), "
+                "or create/edit it on the Plan page."
             ),
             "tool_results": [],
             "mode": "guide",

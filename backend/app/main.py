@@ -11,6 +11,8 @@ from app.database import init_db
 from app.routers import auth, chat, exercises, health, me, program, sessions, sets
 
 
+import utils.transport
+import utils.session
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
